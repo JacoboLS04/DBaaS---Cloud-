@@ -321,6 +321,15 @@ func createInstance(name string) (*DBInstance, error) {
 		}
 	}
 
+	// 1.5 REGENERAR MAC ADDRESS para evitar conflictos de IP
+	addLog("Crear Instancia", fmt.Sprintf("Regenerando MAC address para %s...", name), "info")
+	regenMacCmd := exec.Command("VBoxManage", "modifyvm", vmName,
+		"--macaddress1", "auto")
+	if err := regenMacCmd.Run(); err != nil {
+		exec.Command("VBoxManage", "unregistervm", vmName, "--delete").Run()
+		return nil, fmt.Errorf("error al regenerar MAC address: %v", err)
+	}
+
 	// 2. Configurar red en modo bridged
 	configNetCmd := exec.Command("VBoxManage", "modifyvm", vmName,
 		"--nic1", "bridged",
@@ -345,7 +354,7 @@ func createInstance(name string) (*DBInstance, error) {
 	// Obtener MAC address para método alternativo
 	macAddr := getVMMacAddress(vmName)
 	if macAddr != "" {
-		addLog("Crear Instancia", fmt.Sprintf("MAC address de VM: %s", macAddr), "info")
+		addLog("Crear Instancia", fmt.Sprintf("Nueva MAC address: %s", macAddr), "info")
 	}
 
 	var ip string
@@ -353,7 +362,7 @@ func createInstance(name string) (*DBInstance, error) {
 	for i := 0; i < maxAttempts; i++ {
 		time.Sleep(2 * time.Second)
 		ip = getVMIP(vmName)
-		if ip != "" {
+		if ip != "" && ip != "192.168.1.6" { // Ignorar IP de la plantilla
 			addLog("Crear Instancia", fmt.Sprintf("IP obtenida: %s (intento %d/%d)", ip, i+1, maxAttempts), "info")
 			break
 		}
@@ -363,13 +372,13 @@ func createInstance(name string) (*DBInstance, error) {
 		}
 	}
 
-	if ip == "" {
-		addLog("Crear Instancia", "No se obtuvo IP, limpiando VM...", "error")
-		addLog("Error", "Verifica que: 1) Guest Additions estén instaladas en la plantilla, 2) DHCP funcione en tu red, 3) La VM tenga red bridged correcta", "error")
+	if ip == "" || ip == "192.168.1.6" {
+		addLog("Crear Instancia", "No se obtuvo IP única, limpiando VM...", "error")
+		addLog("Error", "Verifica que DHCP tenga suficientes IPs disponibles en tu red", "error")
 		exec.Command("VBoxManage", "controlvm", vmName, "poweroff").Run()
 		time.Sleep(2 * time.Second)
 		exec.Command("VBoxManage", "unregistervm", vmName, "--delete").Run()
-		return nil, fmt.Errorf("no se pudo obtener IP de la VM después de 3 minutos. Verifica Guest Additions y DHCP")
+		return nil, fmt.Errorf("no se pudo obtener IP única de la VM después de 3 minutos")
 	}
 
 	// 5. Esperar a que SSH esté disponible (tiempo extendido)
