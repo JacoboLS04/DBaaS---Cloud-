@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DBaaS - Database as a Service</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container { max-width: 1400px; margin: 0 auto; }
+        header {
+            background: white;
+            padding: 20px 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            margin-bottom: 30px;
+        }
+        h1 { color: #333; font-size: 2em; }
+        .subtitle { color: #666; margin-top: 5px; }
+        .controls {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .input-group { display: flex; gap: 10px; margin-bottom: 15px; }
+        input[type="text"] {
+            flex: 1;
+            padding: 12px;
+            border: 2px solid #e0e0e0;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+        button {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 5px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: 600;
+        }
+        .btn-primary { background: #667eea; color: white; }
+        .btn-primary:hover { background: #5568d3; }
+        .btn-success { background: #48bb78; color: white; }
+        .btn-danger { background: #f56565; color: white; }
+        .btn-warning { background: #ed8936; color: white; }
+        .instances-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        .instance-card {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .instance-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+        .instance-name { font-size: 1.2em; font-weight: bold; color: #333; }
+        .status {
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        .status-running { background: #c6f6d5; color: #22543d; }
+        .status-stopped { background: #fed7d7; color: #742a2a; }
+        .status-unknown { background: #e2e8f0; color: #2d3748; }
+        .instance-info { margin: 10px 0; color: #666; font-size: 14px; }
+        .instance-info strong { color: #333; }
+        .instance-actions { display: flex; gap: 10px; margin-top: 15px; }
+        .instance-actions button { flex: 1; font-size: 12px; padding: 8px; }
+        .logs-section {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .log-entry {
+            padding: 10px;
+            margin-bottom: 8px;
+            border-radius: 5px;
+            font-size: 13px;
+            border-left: 4px solid;
+        }
+        .log-success { background: #f0fff4; border-color: #48bb78; }
+        .log-error { background: #fff5f5; border-color: #f56565; }
+        .log-info { background: #ebf8ff; border-color: #4299e1; }
+        .log-time { color: #666; font-size: 11px; }
+        .empty-state { text-align: center; padding: 40px; color: #666; }
+        .loading { text-align: center; padding: 20px; color: #667eea; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🗄️ DBaaS - Database as a Service</h1>
+            <p class="subtitle">Gestión de instancias MariaDB en VirtualBox</p>
+        </header>
+        <div class="controls">
+            <h2>Crear Nueva Instancia</h2>
+            <div class="input-group">
+                <input type="text" id="instanceName" placeholder="Nombre de la instancia">
+                <button class="btn-primary" onclick="createInstance()">Crear Instancia</button>
+            </div>
+        </div>
+        <div id="instancesContainer"><div class="loading">Cargando instancias...</div></div>
+        <div class="logs-section">
+            <h2>📋 Registro de Actividad</h2>
+            <div id="logsContainer"><div class="loading">Cargando logs...</div></div>
+        </div>
+    </div>
+    <script>
+        function loadInstances() {
+            fetch('/api/instances').then(r => r.json()).then(instances => {
+                const c = document.getElementById('instancesContainer');
+                if (!instances || instances.length === 0) {
+                    c.innerHTML = '<div class="empty-state">No hay instancias. Crea una arriba.</div>';
+                    return;
+                }
+                const grid = document.createElement('div');
+                grid.className = 'instances-grid';
+                instances.forEach(i => {
+                    const card = document.createElement('div');
+                    card.className = 'instance-card';
+                    const sc = i.status === 'running' ? 'status-running' : i.status === 'stopped' ? 'status-stopped' : 'status-unknown';
+                    card.innerHTML = `<div class="instance-header"><div class="instance-name">${i.name}</div><span class="status ${sc}">${i.status}</span></div>
+                    <div class="instance-info"><strong>IP:</strong> ${i.ip}<br><strong>Puerto:</strong> ${i.port}<br><strong>VM:</strong> ${i.vm_name}<br><strong>Creada:</strong> ${new Date(i.created_at).toLocaleString()}</div>
+                    <div class="instance-actions">${i.status !== 'running' ? `<button class="btn-success" onclick="startInstance('${i.id}')">▶ Iniciar</button>` : `<button class="btn-warning" onclick="stopInstance('${i.id}')">⏸ Detener</button>`}
+                    <button class="btn-danger" onclick="deleteInstance('${i.id}', '${i.name}')">🗑 Eliminar</button></div>`;
+                    grid.appendChild(card);
+                });
+                c.innerHTML = '';
+                c.appendChild(grid);
+            }).catch(err => { console.error(err); document.getElementById('instancesContainer').innerHTML = '<div class="empty-state">Error al cargar</div>'; });
+        }
+        function loadLogs() {
+            fetch('/api/logs').then(r => r.json()).then(logs => {
+                const c = document.getElementById('logsContainer');
+                if (!logs || logs.length === 0) { c.innerHTML = '<div class="empty-state">Sin logs</div>'; return; }
+                c.innerHTML = '';
+                logs.slice(0,20).forEach(l => {
+                    const e = document.createElement('div');
+                    const lc = l.status === 'success' ? 'log-success' : l.status === 'error' ? 'log-error' : 'log-info';
+                    e.className = `log-entry ${lc}`;
+                    e.innerHTML = `<div class="log-time">${new Date(l.timestamp).toLocaleString()}</div><strong>${l.action}:</strong> ${l.details}`;
+                    c.appendChild(e);
+                });
+            }).catch(err => console.error(err));
+        }
+        function createInstance() {
+            const name = document.getElementById('instanceName').value.trim();
+            if (!name) { alert('Ingresa un nombre'); return; }
+            fetch('/api/instances/create', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name}) })
+            .then(r => r.json()).then(() => { alert('Creando instancia...'); document.getElementById('instanceName').value = ''; setTimeout(loadInstances, 2000); })
+            .catch(err => alert('Error: ' + err));
+        }
+        function deleteInstance(id, name) {
+            if (!confirm(`¿Eliminar "${name}"?`)) return;
+            fetch('/api/instances/delete', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id}) })
+            .then(() => { alert('Eliminando...'); setTimeout(loadInstances, 1000); }).catch(err => alert('Error: ' + err));
+        }
+        function startInstance(id) {
+            fetch('/api/instance/start', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id}) })
+            .then(() => setTimeout(loadInstances, 2000)).catch(err => alert('Error: ' + err));
+        }
+        function stopInstance(id) {
+            fetch('/api/instance/stop', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id}) })
+            .then(() => setTimeout(loadInstances, 3000)).catch(err => alert('Error: ' + err));
+        }
+        loadInstances(); loadLogs();
+        setInterval(() => { loadInstances(); loadLogs(); }, 5000);
+    </script>
+</body>
+</html>
